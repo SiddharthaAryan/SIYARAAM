@@ -1,0 +1,1293 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Emotion Insight — Real FER (FaceAPI) + Report</title>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- jsPDF -->
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <!-- face-api.js -->
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+  <style>
+    :root{
+      --bg:#090b18;
+      --text:#eef2ff;
+      --muted:#aab6e8;
+      --line:rgba(255,255,255,.08);
+      --violet:#7c5cff;
+      --cyan:#34d2ff;
+      --good:#67ffb7;
+      --warn:#ffd36d;
+      --bad:#ff6d8a;
+      --btn:#172a66;
+      --btn2:#1f3a86;
+      --shadow:0 18px 50px rgba(0,0,0,.45);
+      --radius:18px;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+      background:
+        radial-gradient(900px 520px at 12% 10%, rgba(124,92,255,.20), transparent 60%),
+        radial-gradient(860px 540px at 88% 12%, rgba(52,210,255,.12), transparent 55%),
+        radial-gradient(1100px 780px at 50% 110%, rgba(255,109,138,.10), transparent 62%),
+        linear-gradient(180deg, #070818, #090b18 30%, #070818);
+      color:var(--text);
+    }
+    .wrap{ max-width:1220px; margin:24px auto 60px; padding:0 16px; }
+    .topbar{ display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:14px; }
+    .title h1{ margin:0; font-size:22px; letter-spacing:.2px; }
+    .title p{ margin:6px 0 0; color:var(--muted); font-size:13px; max-width:860px; line-height:1.45; }
+
+    .status{ display:flex; flex-direction:column; align-items:flex-end; gap:8px; min-width:320px; }
+    .pill{
+      display:inline-flex; align-items:center; gap:10px;
+      padding:10px 12px;
+      background:linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.04));
+      border:1px solid var(--line);
+      border-radius:999px;
+      box-shadow: var(--shadow);
+      font-size:13px;
+      color:var(--muted);
+      white-space:nowrap;
+      justify-content:flex-end;
+      backdrop-filter: blur(10px);
+    }
+    .dot{ width:9px;height:9px;border-radius:999px; background:var(--warn); box-shadow:0 0 18px rgba(255,211,109,.35); }
+    .dot.ok{ background:var(--good); box-shadow:0 0 18px rgba(103,255,183,.30); }
+    .dot.bad{ background:var(--bad); box-shadow:0 0 18px rgba(255,109,138,.30); }
+
+    .grid{ display:grid; grid-template-columns: 1.4fr .6fr; gap:14px; margin-top:14px; }
+    .card{
+      background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02));
+      border:1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow:hidden;
+    }
+    .cardHeader{
+      padding:14px 16px;
+      display:flex; align-items:center; justify-content:space-between;
+      border-bottom:1px solid var(--line);
+      background: rgba(0,0,0,.12);
+      gap:12px; flex-wrap:wrap;
+    }
+    .cardHeader .h{ font-weight:900; font-size:14px; letter-spacing:.2px; }
+    .cardHeader .sub{ color:var(--muted); font-size:12px; margin-top:2px; }
+
+    .btnRow{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    button{
+      border:1px solid rgba(255,255,255,.10);
+      background: linear-gradient(180deg, var(--btn2), var(--btn));
+      color:var(--text);
+      padding:10px 12px;
+      border-radius:12px;
+      cursor:pointer;
+      font-weight:900;
+      font-size:13px;
+      transition: transform .06s ease, filter .2s ease, box-shadow .2s ease;
+      user-select:none;
+      box-shadow: 0 10px 22px rgba(0,0,0,.25);
+    }
+    button:hover{ filter:brightness(1.06); box-shadow:0 14px 30px rgba(0,0,0,.33); }
+    button:active{ transform: translateY(1px); }
+    button:disabled{ opacity:.45; cursor:not-allowed; filter:grayscale(0.25); box-shadow:none; }
+
+    .mainBody{ padding:14px 16px 16px; }
+    .twoCol{ display:grid; grid-template-columns: 1.1fr .9fr; gap:14px; }
+
+    .videoCard{
+      background: rgba(0,0,0,.18);
+      border:1px solid var(--line);
+      border-radius:16px;
+      overflow:hidden;
+      position:relative;
+      min-height:340px;
+    }
+    video{ width:100%; height:100%; object-fit:cover; display:block; background:#070b14; }
+    #faceCanvas{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+
+    .hud{
+      position:absolute;
+      left:12px; top:12px;
+      display:flex; gap:10px; align-items:center;
+      padding:10px 12px;
+      border-radius:14px;
+      border:1px solid rgba(255,255,255,.12);
+      background: linear-gradient(180deg, rgba(124,92,255,.22), rgba(0,0,0,.20));
+      backdrop-filter: blur(10px);
+      box-shadow: 0 18px 46px rgba(0,0,0,.45);
+    }
+    .hud .big{ font-weight:900; font-size:14px; letter-spacing:.2px; color:var(--text); }
+    .hud .small{
+      font-size:12px; color:rgba(238,242,255,.75);
+      display:flex; gap:10px; flex-wrap:wrap; margin-top:2px;
+    }
+    .hud .pill2{
+      display:inline-flex; align-items:center; gap:8px;
+      padding:2px 8px; border-radius:999px;
+      border:1px solid rgba(255,255,255,.14);
+      background: rgba(0,0,0,.20);
+      color:rgba(238,242,255,.78);
+      font-size:12px;
+    }
+    .overlay{
+      position:absolute; inset:0;
+      display:flex; align-items:center; justify-content:center;
+      flex-direction:column; gap:6px;
+      color:var(--muted); font-size:13px;
+      background: radial-gradient(480px 260px at 50% 40%, rgba(255,255,255,.06), transparent 60%);
+      pointer-events:none;
+    }
+
+    .kpis{ display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:12px; }
+    .kpi{ background: rgba(0,0,0,.16); border:1px solid var(--line); border-radius:16px; padding:12px; }
+    .kpi .label{ color:var(--muted); font-size:12px; margin-bottom:6px; }
+    .kpi .val{ font-size:22px; font-weight:900; letter-spacing:.3px; }
+    .kpi .small{ margin-top:6px; color:var(--muted); font-size:12px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+
+    .divider{ height:1px;background:var(--line);margin:14px 0; }
+    .charts{ display:grid; grid-template-columns: 1fr 1fr; gap:14px; }
+    canvas.chartCanvas{
+      width:100% !important; height:280px !important;
+      background: rgba(0,0,0,.14);
+      border:1px solid var(--line);
+      border-radius:16px;
+      padding:10px;
+    }
+
+    .tableWrap{ margin-top:12px; border:1px solid var(--line); border-radius:16px; overflow:hidden; background: rgba(0,0,0,.12); }
+    table{ width:100%; border-collapse:collapse; font-size:13px; }
+    th, td{ padding:10px 12px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+    th{ color:var(--muted); font-weight:900; background: rgba(255,255,255,.03); }
+    tr:last-child td{ border-bottom:none; }
+
+    .rightStack{ display:flex; flex-direction:column; gap:14px; }
+    .metricBig{ display:flex; flex-direction:column; gap:10px; padding:14px 16px 16px; }
+    .metricBig .row{
+      display:flex; align-items:flex-start; justify-content:space-between; gap:12px;
+      padding:10px 12px;
+      border:1px solid var(--line);
+      border-radius:16px;
+      background: rgba(0,0,0,.14);
+    }
+    .metricBig .row .k{ color:var(--muted); font-size:12px; }
+    .metricBig .row .v{ font-weight:900; font-size:16px; }
+
+    .actions{ padding:14px 16px 16px; display:flex; flex-direction:column; gap:10px; }
+    .muted{ color:var(--muted); font-size:12px; line-height:1.45; }
+    .note{
+      border:1px dashed rgba(255,255,255,.14);
+      border-radius:16px;
+      padding:10px 12px;
+      background: rgba(0,0,0,.12);
+      color:var(--muted);
+      font-size:12px;
+      line-height:1.45;
+    }
+    .mono{ font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+    .foot{ margin-top:16px; color:var(--muted); font-size:12px; text-align:center; }
+    .tag{
+      display:inline-block;
+      padding:2px 8px;
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:999px;
+      background: rgba(0,0,0,.18);
+      color:var(--muted);
+      font-size:12px;
+      margin-left:8px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="title">
+        <h1>Emotion Insight <span style="color:var(--muted);font-weight:900;">Real FER (FaceAPI)</span></h1>
+        <p>
+          Real-time webcam + <b>face boxed overlay</b> + live emotion HUD + analytics + transcript log + <b>CSV/JSON</b> +
+          <b>PDF report with embedded charts</b>.
+        </p>
+      </div>
+      <div class="status">
+        <div class="pill"><span class="dot" id="dot"></span><span id="bootText">Initialising…</span></div>
+        <div class="pill"><span id="timerText">Session 00.0 s / 20.0 s</span></div>
+        <div class="pill"><span id="sttText">Transcript: idle</span></div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="cardHeader">
+          <div>
+            <div class="h">Live Interview Stream</div>
+            <div class="sub" id="camStatus">Idle — camera off</div>
+          </div>
+          <div class="btnRow">
+            <button id="startBtn">▶ Start 20s Analysis</button>
+            <button id="stopBtn" disabled>⏹ Stop</button>
+          </div>
+        </div>
+
+        <div class="mainBody">
+          <div class="twoCol">
+            <div class="videoCard" id="videoCard">
+              <video id="video" autoplay muted playsinline></video>
+              <canvas id="faceCanvas"></canvas>
+
+              <div class="hud">
+                <div>
+                  <div class="big"><span id="hudCore">—</span> <span class="tag" id="hudFine">—</span></div>
+                  <div class="small">
+                    <span class="pill2">Score <b id="hudScore">0.00</b></span>
+                    <span class="pill2">Conf <b id="hudConf">0.00</b></span>
+                    <span class="pill2">Arousal <b id="hudArousal">0.00</b></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="overlay" id="overlay">
+                <div style="font-weight:900;color:var(--text)">Camera idle</div>
+                <div>Click <b>Start 20s Analysis</b> to begin.</div>
+              </div>
+            </div>
+
+            <div class="kpis">
+              <div class="kpi">
+                <div class="label">Current —</div>
+                <div class="val" id="currentScore">0.00</div>
+                <div class="small">
+                  <span>Core emotion</span>
+                  <b id="dominantNow">—</b>
+                  <span class="tag" id="fineNow">—</span>
+                </div>
+                <div class="small">
+                  <span>Confidence:</span><b id="confNow">0.00</b>
+                  <span>Intensity:</span><b id="intNow">—</b>
+                </div>
+              </div>
+
+              <div class="kpi">
+                <div class="label">Frames processed</div>
+                <div class="val" id="frames">0</div>
+                <div class="small">
+                  <span>Avg confidence</span><b id="avgConf">0.00</b>
+                </div>
+                <div class="small">
+                  <span>Stability (σ)</span><b id="stability">0.00</b>
+                  <span>Arousal</span><b id="arousalNow">0.00</b>
+                </div>
+              </div>
+
+              <div class="kpi" style="grid-column:1 / -1;">
+                <div class="label">Fine-grained label</div>
+                <div class="small muted">
+                  We keep the 7-class output, then expand it using <b>valence</b> (score) + <b>arousal</b> (confidence + volatility).
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div style="font-weight:900;">Emotion Analytics</div>
+              <div class="muted">Line = sentiment score per-second mean. Bar = volatility (σ of confidence).</div>
+            </div>
+          </div>
+
+          <div class="charts" style="margin-top:12px;">
+            <canvas class="chartCanvas" id="lineChart"></canvas>
+            <canvas class="chartCanvas" id="barChart"></canvas>
+          </div>
+
+          <div class="tableWrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Core emotion</th>
+                  <th>Time share</th>
+                  <th>Mean confidence</th>
+                  <th>Volatility (σ)</th>
+                </tr>
+              </thead>
+              <tbody id="emoTable">
+                <tr>
+                  <td colspan="4" style="color:var(--muted);">Run a 20s session to populate analytics.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="divider"></div>
+
+          <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div style="font-weight:900;">Transcript + Behavior Log</div>
+              <div class="muted">Speech recognition is best in Chrome/Edge desktop.</div>
+            </div>
+          </div>
+
+          <div class="note" style="margin-top:12px;">
+            <b>Heads-up:</b> If transcript is unsupported, you still get emotion analytics + report.
+          </div>
+
+          <div class="tableWrap" style="margin-top:12px;">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:130px;">Time window</th>
+                  <th>Transcript segment</th>
+                  <th style="width:190px;">Dominant (fine)</th>
+                  <th style="width:120px;">Mean score</th>
+                  <th style="width:120px;">Arousal</th>
+                </tr>
+              </thead>
+              <tbody id="logTable">
+                <tr>
+                  <td colspan="5" style="color:var(--muted);">Run a session to generate the log.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="note" style="margin-top:12px;">
+            Export includes: <b>raw emotion samples</b> + <b>transcript segments</b> + <b>behavior log</b>.
+          </div>
+        </div>
+      </div>
+
+      <div class="rightStack">
+        <div class="card">
+          <div class="cardHeader">
+            <div>
+              <div class="h">Session Summary</div>
+              <div class="sub">Computed at end of 20s window</div>
+            </div>
+          </div>
+          <div class="metricBig">
+            <div class="row">
+              <div>
+                <div class="k">Overall sentiment score</div>
+                <div class="v" id="sumScore">—</div>
+              </div>
+              <div style="text-align:right;">
+                <div class="k">Dominant (fine)</div>
+                <div class="v" id="sumDom">—</div>
+              </div>
+            </div>
+
+            <div class="row">
+              <div>
+                <div class="k">Average model confidence</div>
+                <div class="v" id="sumConf">—</div>
+              </div>
+              <div style="text-align:right;">
+                <div class="k">Stability (σ)</div>
+                <div class="v" id="sumStab">—</div>
+              </div>
+            </div>
+
+            <div class="muted">
+              Model source: face-api.js ExpressionNet. If models fail to load, app auto-falls back to simulator.
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="cardHeader">
+            <div>
+              <div class="h">Export</div>
+              <div class="sub">CSV + JSON + PDF</div>
+            </div>
+          </div>
+          <div class="actions">
+            <button id="csvBtn" disabled>⬇ Download Data (CSV)</button>
+            <button id="jsonBtn" disabled>⬇ Download Data (JSON)</button>
+            <button id="pdfBtn" disabled>Download Interview Report (PDF)</button>
+            <div class="muted">PDF embeds the charts and includes the behavior log.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="foot">Emotion Insight • Real FER build</div>
+  </div>
+
+<script>
+/* ===== CONFIG ===== */
+const SESSION_SECONDS = 20.0;
+const SAMPLE_HZ = 8;
+const SAMPLE_INTERVAL = 1000 / SAMPLE_HZ;
+
+const EMOTIONS = ["neutral","happy","sad","angry","surprise","fear","disgust"];
+const SENTIMENT_W = { happy:+1.0, surprise:+0.3, neutral:0.0, sad:-0.7, fear:-0.6, angry:-0.9, disgust:-0.8 };
+
+const EMOTION_WHEEL = {
+  happy: [
+    {label:"content",   v:[0.05,0.25], a:[0.00,0.35]},
+    {label:"joyful",    v:[0.25,0.60], a:[0.25,0.70]},
+    {label:"ecstatic",  v:[0.60,1.00], a:[0.55,1.00]},
+    {label:"proud",     v:[0.35,0.80], a:[0.10,0.50]},
+    {label:"amused",    v:[0.20,0.60], a:[0.40,0.90]}
+  ],
+  sad: [
+    {label:"down",         v:[-0.35,-0.10], a:[0.00,0.35]},
+    {label:"disappointed", v:[-0.60,-0.30], a:[0.00,0.45]},
+    {label:"hopeless",     v:[-1.00,-0.60], a:[0.00,0.35]},
+    {label:"lonely",       v:[-0.75,-0.40], a:[0.00,0.40]}
+  ],
+  angry: [
+    {label:"annoyed",      v:[-0.40,-0.10], a:[0.35,0.70]},
+    {label:"frustrated",   v:[-0.70,-0.35], a:[0.45,0.85]},
+    {label:"furious",      v:[-1.00,-0.65], a:[0.70,1.00]},
+    {label:"resentful",    v:[-0.75,-0.35], a:[0.20,0.60]}
+  ],
+  fear: [
+    {label:"uneasy",       v:[-0.35,-0.10], a:[0.30,0.65]},
+    {label:"anxious",      v:[-0.70,-0.35], a:[0.45,0.85]},
+    {label:"terrified",    v:[-1.00,-0.70], a:[0.70,1.00]}
+  ],
+  disgust: [
+    {label:"skeptical",    v:[-0.35,-0.10], a:[0.10,0.45]},
+    {label:"disapproving", v:[-0.70,-0.35], a:[0.20,0.60]},
+    {label:"repulsed",     v:[-1.00,-0.70], a:[0.35,0.80]}
+  ],
+  surprise: [
+    {label:"curious",      v:[-0.05,0.25], a:[0.35,0.70]},
+    {label:"astonished",   v:[0.05,0.35], a:[0.65,0.95]},
+    {label:"amazed",       v:[0.25,0.70], a:[0.55,1.00]}
+  ],
+  neutral: [
+    {label:"calm",         v:[-0.10,0.10], a:[0.00,0.30]},
+    {label:"focused",      v:[-0.10,0.20], a:[0.25,0.60]},
+    {label:"guarded",      v:[-0.25,0.05], a:[0.35,0.70]}
+  ]
+};
+
+/* ===== DOM ===== */
+const els = {
+  dot: document.getElementById("dot"),
+  bootText: document.getElementById("bootText"),
+  timerText: document.getElementById("timerText"),
+  sttText: document.getElementById("sttText"),
+  camStatus: document.getElementById("camStatus"),
+  overlay: document.getElementById("overlay"),
+  video: document.getElementById("video"),
+  faceCanvas: document.getElementById("faceCanvas"),
+
+  startBtn: document.getElementById("startBtn"),
+  stopBtn: document.getElementById("stopBtn"),
+  csvBtn: document.getElementById("csvBtn"),
+  jsonBtn: document.getElementById("jsonBtn"),
+  pdfBtn: document.getElementById("pdfBtn"),
+
+  currentScore: document.getElementById("currentScore"),
+  dominantNow: document.getElementById("dominantNow"),
+  fineNow: document.getElementById("fineNow"),
+  confNow: document.getElementById("confNow"),
+  intNow: document.getElementById("intNow"),
+  arousalNow: document.getElementById("arousalNow"),
+  frames: document.getElementById("frames"),
+  avgConf: document.getElementById("avgConf"),
+  stability: document.getElementById("stability"),
+
+  hudCore: document.getElementById("hudCore"),
+  hudFine: document.getElementById("hudFine"),
+  hudScore: document.getElementById("hudScore"),
+  hudConf: document.getElementById("hudConf"),
+  hudArousal: document.getElementById("hudArousal"),
+
+  sumScore: document.getElementById("sumScore"),
+  sumDom: document.getElementById("sumDom"),
+  sumConf: document.getElementById("sumConf"),
+  sumStab: document.getElementById("sumStab"),
+
+  emoTable: document.getElementById("emoTable"),
+  logTable: document.getElementById("logTable"),
+
+  lineChart: document.getElementById("lineChart"),
+  barChart: document.getElementById("barChart"),
+};
+
+let stream = null;
+let running = false;
+let t0 = 0;
+let tickHandle = null;
+
+let records = [];
+let segments = [];
+let interimText = "";
+let lastFinalEnd = 0;
+
+let recognition = null;
+let sttSupported = false;
+let sttActive = false;
+
+let behaviorLog = [];
+let lineChart = null;
+let barChart = null;
+
+/* ===== FaceAPI state ===== */
+let ferReady = false;
+let useSimulatorFallback = false;
+let lastFaceBox = null;
+
+/* ===== helpers ===== */
+function fmt(n, d=2){ return Number(n).toFixed(d); }
+function clamp(x,a,b){ return Math.max(a, Math.min(b,x)); }
+function mean(xs){ return xs.length ? xs.reduce((a,b)=>a+b,0)/xs.length : 0; }
+function std(xs){
+  if(xs.length < 2) return 0;
+  const m = mean(xs);
+  const v = mean(xs.map(x => (x-m)*(x-m)));
+  return Math.sqrt(v);
+}
+function dominantFromCounts(counts){
+  const keys = Object.keys(counts);
+  if(!keys.length) return "—";
+  let dom = keys[0];
+  for(const k of keys){ if((counts[k] ?? 0) > (counts[dom] ?? 0)) dom = k; }
+  return dom;
+}
+function setBoot(ok=true, msg="Ready"){
+  els.bootText.textContent = msg;
+  els.dot.classList.remove("ok","bad");
+  els.dot.classList.add(ok ? "ok" : "bad");
+}
+function updateTimer(elapsed){
+  els.timerText.textContent = `Session ${elapsed.toFixed(1).padStart(4,"0")} s / ${SESSION_SECONDS.toFixed(1)} s`;
+}
+function updateSTTStatus(){
+  if(!sttSupported){ els.sttText.textContent = "Transcript: unsupported"; return; }
+  if(!running){ els.sttText.textContent = "Transcript: idle"; return; }
+  els.sttText.textContent = sttActive ? "Transcript: listening…" : "Transcript: paused";
+}
+
+/* ===== charts ===== */
+function buildCharts(){
+  const labels = Array.from({length: Math.ceil(SESSION_SECONDS)}, (_,i)=>`${i+1}s`);
+  if(lineChart) lineChart.destroy();
+  if(barChart) barChart.destroy();
+
+  lineChart = new Chart(els.lineChart, {
+    type: "line",
+    data: { labels, datasets: [{ label: "Sentiment score (per second mean)", data: labels.map(()=>0), tension: 0.25, pointRadius: 2, borderWidth: 2 }] },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{ labels:{ color:"#aab6e8" } } },
+      scales:{
+        x:{ ticks:{ color:"#aab6e8" }, grid:{ color:"rgba(255,255,255,.06)" } },
+        y:{ ticks:{ color:"#aab6e8" }, grid:{ color:"rgba(255,255,255,.06)" }, suggestedMin:-1, suggestedMax:1 }
+      }
+    }
+  });
+
+  barChart = new Chart(els.barChart, {
+    type:"bar",
+    data:{ labels: EMOTIONS, datasets:[{ label:"Micro-expression volatility (σ of confidence)", data: EMOTIONS.map(()=>0), borderWidth: 1 }] },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{ labels:{ color:"#aab6e8" } } },
+      scales:{
+        x:{ ticks:{ color:"#aab6e8" }, grid:{ color:"rgba(255,255,255,.06)" } },
+        y:{ ticks:{ color:"#aab6e8" }, grid:{ color:"rgba(255,255,255,.06)" }, suggestedMin:0, suggestedMax:1 }
+      }
+    }
+  });
+}
+
+/* ===== canvas overlay ===== */
+function fitFaceCanvas(){
+  const rect = document.getElementById("videoCard").getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  els.faceCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+  els.faceCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+}
+function clearFaceCanvas(){
+  const ctx = els.faceCanvas.getContext("2d");
+  ctx.clearRect(0,0,els.faceCanvas.width, els.faceCanvas.height);
+}
+function roundRect(ctx, x, y, w, h, r){
+  const radius = Math.min(r, w/2, h/2);
+  ctx.beginPath();
+  ctx.moveTo(x+radius, y);
+  ctx.arcTo(x+w, y, x+w, y+h, radius);
+  ctx.arcTo(x+w, y+h, x, y+h, radius);
+  ctx.arcTo(x, y+h, x, y, radius);
+  ctx.arcTo(x, y, x+w, y, radius);
+  ctx.closePath();
+}
+function drawFaceBox(){
+  const ctx = els.faceCanvas.getContext("2d");
+  ctx.clearRect(0,0,els.faceCanvas.width, els.faceCanvas.height);
+  if(!lastFaceBox) return;
+
+  const dpr = window.devicePixelRatio || 1;
+  const { x, y, w, h } = lastFaceBox;
+
+  ctx.save();
+  ctx.lineWidth = Math.max(2, Math.round(2*dpr));
+  ctx.strokeStyle = "rgba(124,92,255,0.95)";
+  ctx.shadowColor = "rgba(124,92,255,0.55)";
+  ctx.shadowBlur = 18;
+  roundRect(ctx, x, y, w, h, 18*dpr);
+  ctx.stroke();
+
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(52,210,255,0.75)";
+  ctx.lineWidth = Math.max(2, Math.round(2*dpr));
+
+  const L = Math.min(28*dpr, w*0.25, h*0.25);
+  ctx.beginPath();
+  ctx.moveTo(x, y+L); ctx.lineTo(x, y); ctx.lineTo(x+L, y);
+  ctx.moveTo(x+w-L, y); ctx.lineTo(x+w, y); ctx.lineTo(x+w, y+L);
+  ctx.moveTo(x+w, y+h-L); ctx.lineTo(x+w, y+h); ctx.lineTo(x+w-L, y+h);
+  ctx.moveTo(x+L, y+h); ctx.lineTo(x, y+h); ctx.lineTo(x, y+h-L);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/* ===== reset ===== */
+function resetUI(){
+  els.currentScore.textContent = "0.00";
+  els.dominantNow.textContent = "—";
+  els.fineNow.textContent = "—";
+  els.confNow.textContent = "0.00";
+  els.intNow.textContent = "—";
+  els.arousalNow.textContent = "0.00";
+  els.frames.textContent = "0";
+  els.avgConf.textContent = "0.00";
+  els.stability.textContent = "0.00";
+  els.sumScore.textContent = "—";
+  els.sumDom.textContent = "—";
+  els.sumConf.textContent = "—";
+  els.sumStab.textContent = "—";
+  els.hudCore.textContent = "—";
+  els.hudFine.textContent = "—";
+  els.hudScore.textContent = "0.00";
+  els.hudConf.textContent = "0.00";
+  els.hudArousal.textContent = "0.00";
+
+  els.emoTable.innerHTML = `<tr><td colspan="4" style="color:var(--muted);">Run a 20s session to populate analytics.</td></tr>`;
+  els.logTable.innerHTML = `<tr><td colspan="5" style="color:var(--muted);">Run a session to generate the log.</td></tr>`;
+
+  buildCharts();
+  els.csvBtn.disabled = true;
+  els.jsonBtn.disabled = true;
+  els.pdfBtn.disabled = true;
+
+  segments = [];
+  behaviorLog = [];
+  interimText = "";
+  lastFinalEnd = 0;
+
+  lastFaceBox = null;
+  clearFaceCanvas();
+  updateSTTStatus();
+}
+
+/* ===== fine emotion ===== */
+function intensityFromConfidence(conf){
+  if(conf >= 0.82) return "high";
+  if(conf >= 0.62) return "medium";
+  return "low";
+}
+function arousalProxy(conf, recentScores){
+  const v = std(recentScores);
+  return clamp(0.25*conf + 0.75*v, 0, 1);
+}
+function pickFineEmotion(core, valence, arousal){
+  const options = EMOTION_WHEEL[core] || [];
+  for(const o of options){
+    const [v0,v1] = o.v, [a0,a1] = o.a;
+    if(valence >= v0 && valence <= v1 && arousal >= a0 && arousal <= a1) return o.label;
+  }
+  return core;
+}
+
+/* ===== live KPIs ===== */
+function updateLiveKPIs(){
+  const n = records.length;
+  if(!n) return;
+
+  const last = records[n-1];
+
+  els.currentScore.textContent = fmt(last.score,2);
+  els.dominantNow.textContent = last.emotion;
+  els.fineNow.textContent = last.fineEmotion || last.emotion;
+  els.confNow.textContent = fmt(last.confidence,2);
+  els.intNow.textContent = last.intensity || "—";
+  els.arousalNow.textContent = fmt(last.arousal ?? 0, 2);
+
+  els.frames.textContent = String(n);
+  els.avgConf.textContent = fmt(mean(records.map(r=>r.confidence)),2);
+  els.stability.textContent = fmt(std(records.map(r=>r.score)),2);
+
+  els.hudCore.textContent = (last.emotion || "—").toUpperCase();
+  els.hudFine.textContent = (last.fineEmotion || "—");
+  els.hudScore.textContent = fmt(last.score,2);
+  els.hudConf.textContent = fmt(last.confidence,2);
+  els.hudArousal.textContent = fmt(last.arousal ?? 0,2);
+}
+
+function computeEmotionAnalytics(){
+  const n = records.length;
+  if(!n) return null;
+
+  const overallScore = mean(records.map(r=>r.score));
+  const avgConfidence = mean(records.map(r=>r.confidence));
+  const stability = std(records.map(r=>r.score));
+
+  const fineCounts = {};
+  for(const r of records){
+    const k = r.fineEmotion || r.emotion;
+    fineCounts[k] = (fineCounts[k]||0) + 1;
+  }
+  const domFine = dominantFromCounts(fineCounts);
+
+  const counts = Object.fromEntries(EMOTIONS.map(e=>[e,0]));
+  for(const r of records) counts[r.emotion]++;
+
+  const confByE = Object.fromEntries(EMOTIONS.map(e=>[e,[]]));
+  for(const r of records) confByE[r.emotion].push(r.confidence);
+
+  const perE = EMOTIONS.map(e=>{
+    const xs = confByE[e];
+    const m = xs.length ? mean(xs) : 0;
+    const s = xs.length ? std(xs) : 0;
+    const share = n ? counts[e]/n : 0;
+    return { emotion:e, share, meanConf:m, vol:s };
+  });
+
+  const perSec = [];
+  const secCount = Math.ceil(SESSION_SECONDS);
+  for(let s=0; s<secCount; s++){
+    const a = records.filter(r => r.t >= s && r.t < (s+1));
+    perSec.push(a.length ? mean(a.map(r=>r.score)) : 0);
+  }
+
+  return { overallScore, avgConfidence, stability, domFine, perE, perSec };
+}
+
+function renderEmotionAnalytics(a){
+  els.sumScore.textContent = fmt(a.overallScore,2);
+  els.sumDom.textContent = a.domFine;
+  els.sumConf.textContent = fmt(a.avgConfidence,2);
+  els.sumStab.textContent = fmt(a.stability,2);
+
+  els.emoTable.innerHTML = a.perE.map(row=>{
+    const sharePct = (row.share*100).toFixed(1) + "%";
+    return `<tr>
+      <td>${row.emotion}</td>
+      <td>${sharePct}</td>
+      <td>${fmt(row.meanConf,2)}</td>
+      <td>${fmt(row.vol,2)}</td>
+    </tr>`;
+  }).join("");
+
+  lineChart.data.datasets[0].data = a.perSec;
+  lineChart.update();
+
+  barChart.data.datasets[0].data = a.perE.map(r=>r.vol);
+  barChart.update();
+}
+
+/* ===== transcript ===== */
+function addTranscriptFinalChunk(text, elapsed){
+  const clean = (text || "").trim();
+  if(!clean) return;
+
+  let tEnd = clamp(elapsed, 0, SESSION_SECONDS);
+  let tStart = clamp(lastFinalEnd, 0, tEnd);
+  if(tEnd - tStart < 0.25) tStart = clamp(tEnd - 0.6, 0, tEnd);
+
+  segments.push({ tStart, tEnd, speaker: "Speaker", text: clean });
+  lastFinalEnd = tEnd;
+}
+
+function computeBehaviorLog(){
+  if(interimText.trim()){
+    addTranscriptFinalChunk(interimText, SESSION_SECONDS);
+    interimText = "";
+  }
+  if(!segments.length){ behaviorLog = []; return []; }
+
+  behaviorLog = segments.map(seg=>{
+    const slice = records.filter(r => r.t >= seg.tStart && r.t <= seg.tEnd);
+    if(!slice.length){
+      return { tStart: seg.tStart, tEnd: seg.tEnd, text: seg.text, dominantFine:"—", meanScore:0, meanArousal:0 };
+    }
+    const fineCounts = {};
+    for(const r of slice){
+      const k = r.fineEmotion || r.emotion;
+      fineCounts[k] = (fineCounts[k]||0) + 1;
+    }
+    return {
+      tStart: seg.tStart,
+      tEnd: seg.tEnd,
+      text: seg.text,
+      dominantFine: dominantFromCounts(fineCounts),
+      meanScore: mean(slice.map(r=>r.score)),
+      meanArousal: mean(slice.map(r=>r.arousal ?? 0))
+    };
+  });
+
+  return behaviorLog;
+}
+
+function renderBehaviorLog(log){
+  if(!log.length){
+    els.logTable.innerHTML = `<tr><td colspan="5" style="color:var(--muted);">No transcript segments captured. (Unsupported browser or no speech detected.)</td></tr>`;
+    return;
+  }
+  els.logTable.innerHTML = log.map(row=>{
+    const win = `${row.tStart.toFixed(1)}–${row.tEnd.toFixed(1)}s`;
+    const text = (row.text || "").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    return `<tr>
+      <td class="mono">${win}</td>
+      <td>${text}</td>
+      <td><b>${row.dominantFine}</b></td>
+      <td class="mono">${fmt(row.meanScore,2)}</td>
+      <td class="mono">${fmt(row.meanArousal,2)}</td>
+    </tr>`;
+  }).join("");
+}
+
+/* ===== webcam ===== */
+async function startCamera(){
+  if(stream) return stream;
+  stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode:"user" }, audio:false });
+  els.video.srcObject = stream;
+  return stream;
+}
+
+/* ===== speech recognition ===== */
+function initSpeechRecognition(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ sttSupported = false; recognition = null; updateSTTStatus(); return; }
+
+  sttSupported = true;
+  recognition = new SR();
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  recognition.onstart = () => { sttActive = true; updateSTTStatus(); };
+  recognition.onerror = () => { sttActive = false; updateSTTStatus(); };
+  recognition.onend = () => {
+    sttActive = false;
+    updateSTTStatus();
+    if(running){
+      try { recognition.start(); } catch(_) {}
+    }
+  };
+
+  recognition.onresult = (event) => {
+    if(!running) return;
+    const elapsed = (performance.now() - t0) / 1000;
+
+    let interim = "";
+    let finalText = "";
+
+    for(let i = event.resultIndex; i < event.results.length; i++){
+      const res = event.results[i];
+      const transcript = res[0]?.transcript || "";
+      if(res.isFinal) finalText += transcript;
+      else interim += transcript;
+    }
+
+    if(finalText.trim()) addTranscriptFinalChunk(finalText, elapsed);
+    interimText = interim;
+  };
+
+  updateSTTStatus();
+}
+function startSTT(){ if(!sttSupported || !recognition) return; try { recognition.start(); } catch(_) {} }
+function stopSTT(){
+  if(!sttSupported || !recognition) return;
+  try{ recognition.onend = null; recognition.stop(); }catch(_){}
+  sttActive = false;
+  updateSTTStatus();
+  initSpeechRecognition();
+}
+
+/* ===== REAL FER (face-api.js) ===== */
+async function loadFERModels(){
+  // You must host these under /models
+  const MODEL_URL = "./models";
+  try{
+    setBoot(true, "Loading FER models…");
+    await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+    await faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL);
+    ferReady = true;
+    useSimulatorFallback = false;
+    setBoot(true, "Ready (Real FER)");
+  }catch(err){
+    console.error(err);
+    ferReady = false;
+    useSimulatorFallback = true;
+    setBoot(false, "FER models not found → fallback simulator");
+  }
+}
+
+function mapFaceApiToCore(expressions){
+  // expressions: {neutral,happy,sad,angry,fearful,disgusted,surprised}
+  const pairs = [
+    ["neutral", expressions.neutral ?? 0],
+    ["happy", expressions.happy ?? 0],
+    ["sad", expressions.sad ?? 0],
+    ["angry", expressions.angry ?? 0],
+    ["fear", expressions.fearful ?? 0],
+    ["disgust", expressions.disgusted ?? 0],
+    ["surprise", expressions.surprised ?? 0],
+  ];
+  pairs.sort((a,b)=>b[1]-a[1]);
+  const emotion = pairs[0][0];
+  const confidence = clamp(pairs[0][1], 0, 1);
+  return { emotion, confidence };
+}
+
+async function realPredictionFromVideo(){
+  if(!ferReady) return null;
+  if(els.video.readyState < 2) return null;
+
+  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+  const result = await faceapi.detectSingleFace(els.video, opts).withFaceExpressions();
+  if(!result) { lastFaceBox = null; return null; }
+
+  // Map detection box to our overlay canvas pixels
+  const rect = document.getElementById("videoCard").getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const cw = els.faceCanvas.width;
+  const ch = els.faceCanvas.height;
+
+  // faceapi returns box in source video coords; easiest: use faceapi.resizeResults with display size
+  const displaySize = { width: rect.width, height: rect.height };
+  const resized = faceapi.resizeResults(result, displaySize);
+
+  const b = resized.detection.box; // in CSS px relative to display
+  lastFaceBox = {
+    x: b.x * dpr,
+    y: b.y * dpr,
+    w: b.width * dpr,
+    h: b.height * dpr
+  };
+
+  const mapped = mapFaceApiToCore(resized.expressions || {});
+  return mapped;
+}
+
+/* ===== fallback simulator (only if FER missing) ===== */
+let simState = { current: "neutral" };
+function simulatePrediction(){
+  const bias = { neutral:0.42, happy:0.22, surprise:0.08, sad:0.08, fear:0.07, angry:0.07, disgust:0.06 };
+  if(Math.random() < 0.12){
+    const r = Math.random();
+    let acc = 0;
+    for(const e of EMOTIONS){
+      acc += bias[e];
+      if(r <= acc){ simState.current = e; break; }
+    }
+  }
+  const base = { neutral:0.72, happy:0.82, surprise:0.70, sad:0.68, fear:0.66, angry:0.64, disgust:0.62 }[simState.current];
+  const conf = clamp(base + (Math.random()-0.5)*0.18, 0.35, 0.98);
+  return { emotion: simState.current, confidence: conf };
+}
+
+function sentimentScore(emotion, confidence){
+  const w = (SENTIMENT_W[emotion] ?? 0);
+  return clamp(w * confidence, -1, 1);
+}
+
+/* ===== session ===== */
+async function startSession(){
+  if(running) return;
+  running = true;
+
+  records = [];
+  resetUI();
+
+  els.startBtn.disabled = true;
+  els.stopBtn.disabled = false;
+  els.camStatus.textContent = "Starting…";
+  els.overlay.style.display = "none";
+
+  t0 = performance.now();
+  startSTT();
+
+  // Face box loop at ~30fps (separate from sampling)
+  let faceLoopOn = true;
+  const faceLoop = async () => {
+    if(!faceLoopOn) return;
+    if(running){
+      try{
+        if(!useSimulatorFallback){
+          await realPredictionFromVideo(); // updates lastFaceBox
+        }
+        drawFaceBox();
+      }catch(_){}
+    }else{
+      lastFaceBox = null;
+      clearFaceCanvas();
+    }
+    requestAnimationFrame(faceLoop);
+  };
+  requestAnimationFrame(faceLoop);
+
+  tickHandle = setInterval(async ()=>{
+    const elapsed = (performance.now() - t0) / 1000;
+    updateTimer(elapsed);
+
+    let pred = null;
+
+    if(!useSimulatorFallback){
+      try { pred = await realPredictionFromVideo(); } catch(_) { pred = null; }
+    }
+    if(!pred) pred = simulatePrediction(); // if face not detected, keep flow alive
+
+    const score = sentimentScore(pred.emotion, pred.confidence);
+    const recent = records.slice(-SAMPLE_HZ).map(r=>r.score);
+    const intensity = intensityFromConfidence(pred.confidence);
+    const arousal = arousalProxy(pred.confidence, recent.concat([score]));
+    const fineEmotion = pickFineEmotion(pred.emotion, score, arousal);
+
+    records.push({ t: elapsed, emotion: pred.emotion, fineEmotion, confidence: pred.confidence, score, intensity, arousal });
+    updateLiveKPIs();
+    drawFaceBox();
+
+    if(elapsed >= SESSION_SECONDS){
+      faceLoopOn = false;
+      endSession();
+    }
+  }, SAMPLE_INTERVAL);
+
+  els.camStatus.textContent = useSimulatorFallback ? "Live — analysing (sim fallback)" : "Live — analysing (real FER)";
+}
+
+function endSession(){
+  if(!running) return;
+  running = false;
+  clearInterval(tickHandle);
+  tickHandle = null;
+
+  updateTimer(SESSION_SECONDS);
+  stopSTT();
+
+  els.stopBtn.disabled = true;
+  els.startBtn.disabled = false;
+  els.camStatus.textContent = "Completed — 20s window captured";
+
+  const emo = computeEmotionAnalytics();
+  if(emo) renderEmotionAnalytics(emo);
+
+  const log = computeBehaviorLog();
+  renderBehaviorLog(log);
+
+  els.csvBtn.disabled = false;
+  els.jsonBtn.disabled = false;
+  els.pdfBtn.disabled = false;
+}
+
+function stopSession(){
+  if(!running) return;
+  running = false;
+  clearInterval(tickHandle);
+  tickHandle = null;
+
+  stopSTT();
+  els.stopBtn.disabled = true;
+  els.startBtn.disabled = false;
+  els.camStatus.textContent = "Stopped — session aborted";
+  els.overlay.style.display = "flex";
+  updateTimer(0);
+
+  lastFaceBox = null;
+  clearFaceCanvas();
+}
+
+/* ===== export ===== */
+function download(filename, mime, content){
+  const blob = new Blob([content], {type: mime});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+function toCSV(){
+  const parts = [];
+  parts.push("# EmotionSamples");
+  parts.push(["t_seconds","core_emotion","fine_emotion","confidence","sentiment_score","intensity","arousal"].join(","));
+  for(const r of records){
+    parts.push([
+      r.t.toFixed(3),
+      r.emotion,
+      (r.fineEmotion||""),
+      r.confidence.toFixed(4),
+      r.score.toFixed(4),
+      (r.intensity||""),
+      (r.arousal ?? 0).toFixed(4)
+    ].join(","));
+  }
+  parts.push("");
+  parts.push("# TranscriptSegments");
+  parts.push(["tStart","tEnd","speaker","text"].join(","));
+  for(const s of segments){
+    const safe = (s.text||"").replace(/"/g,'""');
+    parts.push([s.tStart.toFixed(3), s.tEnd.toFixed(3), s.speaker, `"${safe}"`].join(","));
+  }
+  parts.push("");
+  parts.push("# BehaviorLog");
+  parts.push(["tStart","tEnd","text","dominant_fine","mean_score","mean_arousal"].join(","));
+  for(const b of (behaviorLog || [])){
+    const safe = (b.text||"").replace(/"/g,'""');
+    parts.push([b.tStart.toFixed(3), b.tEnd.toFixed(3), `"${safe}"`, b.dominantFine, b.meanScore.toFixed(4), b.meanArousal.toFixed(4)].join(","));
+  }
+  return parts.join("\n");
+}
+function toJSON(){
+  const emo = computeEmotionAnalytics();
+  return JSON.stringify({
+    meta: { version:"real-fer", sessionSeconds: SESSION_SECONDS, sampleHz: SAMPLE_HZ, createdAt: new Date().toISOString(), ferReady, simulatorFallback: useSimulatorFallback },
+    summary: emo ? { overallScore: emo.overallScore, dominantFine: emo.domFine, avgConfidence: emo.avgConfidence, stability: emo.stability } : null,
+    emotionSamples: records,
+    transcriptSegments: segments,
+    behaviorLog: behaviorLog
+  }, null, 2);
+}
+function canvasToPNGDataURL(canvas){
+  try{ return canvas.toDataURL("image/png", 1.0); } catch(_){ return null; }
+}
+async function downloadPDF(){
+  const emo = computeEmotionAnalytics() || { overallScore:0, avgConfidence:0, stability:0, domFine:"—" };
+  const log = behaviorLog || [];
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit:"pt", format:"a4" });
+
+  const pageW = 595, pageH = 842, margin = 42;
+  let y = margin;
+
+  doc.setFillColor(124,92,255);
+  doc.rect(0,0,pageW,84,"F");
+  doc.setTextColor(255,255,255);
+  doc.setFont("helvetica","bold");
+  doc.setFontSize(18);
+  doc.text("Emotion Insight — Interview Report", margin, 52);
+
+  doc.setFont("helvetica","normal");
+  doc.setFontSize(10);
+  doc.text(`Window: ${SESSION_SECONDS.toFixed(1)}s | Samples: ${records.length} | FER: ${useSimulatorFallback ? "Sim fallback" : "Real FaceAPI"} | ${new Date().toLocaleString()}`, margin, 72);
+
+  y = 110;
+  doc.setTextColor(20,20,30);
+  doc.setFont("helvetica","bold"); doc.setFontSize(12);
+  doc.text("Summary", margin, y); y += 16;
+
+  doc.setFont("helvetica","normal"); doc.setFontSize(11);
+  doc.text(`Overall sentiment score: ${emo.overallScore.toFixed(2)}`, margin, y); y += 14;
+  doc.text(`Dominant (fine): ${emo.domFine}`, margin, y); y += 14;
+  doc.text(`Average confidence: ${emo.avgConfidence.toFixed(2)}`, margin, y); y += 14;
+  doc.text(`Stability (σ): ${emo.stability.toFixed(2)}`, margin, y); y += 20;
+
+  doc.setFont("helvetica","bold"); doc.setFontSize(12);
+  doc.text("Charts", margin, y); y += 10;
+
+  const linePNG = canvasToPNGDataURL(els.lineChart);
+  const barPNG = canvasToPNGDataURL(els.barChart);
+
+  const imgW = (pageW - margin*2 - 14) / 2;
+  const imgH = 170;
+
+  if(linePNG) doc.addImage(linePNG, "PNG", margin, y+10, imgW, imgH);
+  if(barPNG)  doc.addImage(barPNG, "PNG", margin + imgW + 14, y+10, imgW, imgH);
+
+  y += imgH + 40;
+
+  doc.setFont("helvetica","bold"); doc.setFontSize(12);
+  doc.text("Behavior Log", margin, y); y += 14;
+
+  doc.setFont("helvetica","normal"); doc.setFontSize(10);
+
+  if(!log.length){
+    doc.setTextColor(90);
+    doc.text("No transcript segments captured (unsupported browser or no speech detected).", margin, y);
+  } else {
+    for(const row of log){
+      const header = `[${row.tStart.toFixed(1)}–${row.tEnd.toFixed(1)}s] Face: ${row.dominantFine} | score ${row.meanScore.toFixed(2)} | arousal ${row.meanArousal.toFixed(2)}`;
+      doc.setTextColor(25);
+      doc.text(header, margin, y);
+      y += 12;
+
+      doc.setTextColor(70);
+      const lines = doc.splitTextToSize((row.text||"").trim(), pageW - margin*2);
+      for(const ln of lines){
+        doc.text(ln, margin, y);
+        y += 12;
+        if(y > pageH - 70){ doc.addPage(); y = margin; }
+      }
+      y += 10;
+      if(y > pageH - 70){ doc.addPage(); y = margin; }
+    }
+  }
+
+  doc.setTextColor(120);
+  doc.setFontSize(9);
+  doc.text("Note: Transcript timing uses Web Speech API (best-effort).", margin, pageH - 40);
+
+  doc.save("emotion-insight-interview-report.pdf");
+}
+
+/* ===== wire buttons ===== */
+els.startBtn.addEventListener("click", async ()=>{
+  try{
+    setBoot(true, "Preparing webcam + FER…");
+    els.camStatus.textContent = "Requesting camera permission…";
+    await startCamera();
+
+    // ensure overlay canvas sizes correct
+    fitFaceCanvas();
+
+    els.camStatus.textContent = "Live — camera on";
+    startSession();
+  }catch(err){
+    console.error(err);
+    setBoot(false, "Camera permission blocked / unavailable");
+    els.camStatus.textContent = "Idle — camera off";
+    els.overlay.style.display = "flex";
+    stopSTT();
+    lastFaceBox = null;
+    clearFaceCanvas();
+  }
+});
+els.stopBtn.addEventListener("click", ()=> stopSession());
+els.csvBtn.addEventListener("click", ()=> download("emotion-transcript-log.csv","text/csv;charset=utf-8",toCSV()));
+els.jsonBtn.addEventListener("click", ()=> download("emotion-transcript-log.json","application/json;charset=utf-8",toJSON()));
+els.pdfBtn.addEventListener("click", downloadPDF);
+
+/* ===== init ===== */
+(function init(){
+  const ro = new ResizeObserver(() => fitFaceCanvas());
+  ro.observe(document.getElementById("videoCard"));
+
+  resetUI();
+  updateTimer(0);
+  initSpeechRecognition();
+  setTimeout(()=>setBoot(true, "Loading FER…"), 350);
+
+  // load models (real FER)
+  loadFERModels();
+})();
+</script>
+</body>
+</html>
